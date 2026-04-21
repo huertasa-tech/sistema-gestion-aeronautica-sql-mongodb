@@ -1,0 +1,92 @@
+======================
+-- 8.a Programas por Aerolinea
+======================
+
+db.Programas.aggregate([
+  { $unwind: "$Dias" },
+  { $group: {
+      _id: { 
+        ID_Aerolinea: "$Aerolinea.ID_Aerolinea", 
+        Nombre_Aerolinea: "$Aerolinea.Nombre_Aerolinea",
+        Num_Dia: "$Dias.Num_Dia",
+        Nombre_Dia: "$Dias.Nombre_Dia"
+      },
+      // Esto equivale al COUNT(DISTINCT ID_Programa) de tu SQL
+      Programas_Unicos: { $addToSet: "$_id" }
+  }},
+  { $project: {
+      _id: 0,
+      ID_Aerolinea: "$_id.ID_Aerolinea",
+      Nombre_Aerolinea: "$_id.Nombre_Aerolinea",
+      Num_Dia: "$_id.Num_Dia",
+      Nombre_Dia: "$_id.Nombre_Dia",
+      Numero_Programas: { $size: "$Programas_Unicos" }
+  }},
+  { $sort: { ID_Aerolinea: 1, Num_Dia: 1 } }
+]).toArray();
+
+==============================
+-- 8.b Despegues por aeropuerto:
+==============================
+
+db.Vuelos.aggregate([
+  { $lookup: {
+      from: "Programas",
+      localField: "ID_Programa",
+      foreignField: "_id",
+      as: "prog"
+  }},
+  { $unwind: "$prog" },
+  { $lookup: {
+      from: "Aeropuertos",
+      localField: "prog.ID_Aeropuerto_Origen",
+      foreignField: "_id",
+      as: "aero"
+  }},
+  { $unwind: "$aero" },
+  { $match: { "aero.Pais.Nombre_Pais": "Colombia" } },
+  { $group: {
+      _id: "$aero._id",
+      Codigo_Pais: { $first: "$aero.Pais.ID_Pais" },
+      Nombre_Pais: { $first: "$aero.Pais.Nombre_Pais" },
+      Codigo_Ciudad: { $first: "$aero.Ciudad.ID_Ciudad" },
+      Nombre_Ciudad: { $first: "$aero.Ciudad.Nombre_Ciudad" },
+      Codigo_Aeropuerto: { $first: "$aero._id" },
+      Nombre_Aeropuerto: { $first: "$aero.Nombre_Aeropuerto" },
+      Total_Vuelos_Realizados: { $sum: 1 }
+  }},
+  { $project: { _id: 0 } },
+  { $sort: { Nombre_Ciudad: 1, Nombre_Aeropuerto: 1 } }
+]).toArray();
+
+============================
+-- 8.c Ocupación de Vuelos
+============================
+
+db.Vuelos.aggregate([
+  { $lookup: {
+      from: "Programas",
+      localField: "ID_Programa",
+      foreignField: "_id",
+      as: "prog"
+  }},
+  { $unwind: "$prog" },
+  { $project: {
+      _id: 0,
+      ID_Aerolinea: "$prog.Aerolinea.ID_Aerolinea",
+      Nombre_Aerolinea: "$prog.Aerolinea.Nombre_Aerolinea",
+      ID_Vuelo: "$_id",
+      Modelo: "$Avion.Modelo",
+      Capacidad_Avion: "$Avion.Capacidad_Pasajeros",
+      Total_Puestos_Ocupados: "$Puestos_Ocupados",
+      Total_Puestos_Vacios: { $subtract: ["$Avion.Capacidad_Pasajeros", "$Puestos_Ocupados"] },
+      Porcentaje_Ocupacion: { 
+        $multiply: [
+          { $divide: ["$Puestos_Ocupados", "$Avion.Capacidad_Pasajeros"] }, 
+          100
+        ] 
+      }
+  }},
+  { $match: { Porcentaje_Ocupacion: { $gt: 70 } } },
+  { $sort: { ID_Aerolinea: 1, ID_Vuelo: 1 } }
+]).toArray();
